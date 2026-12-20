@@ -210,6 +210,10 @@ function summary(l) {
     metrics([l])
   );
 }
+function eventLabel(id) {
+  const event = data.sightEvents[id];
+  return event ? event.name + (event.active ? "" : " (inactive)") : "None";
+}
 function viewer() {
   if (!legs.length) {
     main.innerHTML =
@@ -272,10 +276,11 @@ function renderSelection() {
   $("#total").textContent = rows.length + " selected · " + metrics(rows);
   $("#preview").innerHTML = "";
   const current = legs[focusIndex];
-  const detail = (pair) =>
-    title(pair) + " · " + data.locations[pair[1] || pair[0]].coords.join(", ");
+  const detail = (pair, event, side) =>
+    title(pair) + " · " + data.locations[pair[1] || pair[0]].coords.join(", ") +
+    (event ? `<br>${side} Sight Event · ${esc(eventLabel(event))}` : "");
   $("#details").innerHTML = selected.has(focusIndex)
-    ? [detail(current.start), detail(current.end), summary(current)].join(
+    ? [detail(current.start, current.startEvent, "Source"), detail(current.end, current.endEvent, "Destination"), summary(current)].join(
         "<br>",
       )
     : "Choose a row for details.";

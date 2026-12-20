@@ -3,6 +3,7 @@ import os
 import re
 import sqlite3
 import time
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -46,7 +47,34 @@ def resolve(state, trip, pair):
     return list(map(float, loc[sight or place]["coords"]))
 
 
-def plan(db, state, tid, legs, editing=False):
+def route_input(leg):
+    return (
+        leg["start"],
+        leg["end"],
+        leg["mode"],
+        leg.get("duration", "") if leg["mode"] == "flight" else "",
+    )
+
+
+def plan(db, state, tid, legs, editing=False, saving=False):
+    saved = state["plans"].get(tid, [])
+    # A retained inactive event may follow its endpoint through a reorder,
+    # but may not be copied to another Sight, side or additional Leg.
+    retained = Counter(
+        (side, old[side][1], old.get(side + "Event"))
+        for old in saved
+        for side in ("start", "end")
+    )
+    events_only = (
+        saving
+        and len(saved) == len(legs)
+        and all(route_input(a) == route_input(b) for a, b in zip(saved, legs))
+        and any(
+            a.get(k, "") != b.get(k, "")
+            for a, b in zip(saved, legs)
+            for k in ("startEvent", "endEvent")
+        )
+    )
     result = []
     for n, leg in enumerate(legs, 1):
         try:
@@ -57,6 +85,26 @@ def plan(db, state, tid, legs, editing=False):
                 "Start must match previous end.",
             )
             points = [resolve(state, state["trips"][tid], p) for p in (start, end)]
+            events = {}
+            for side in ("start", "end"):
+                field = side + "Event"
+                key = leg.get(field, "")
+                if key == "":
+                    continue
+                sight = leg[side][1]
+                event = state["sightEvents"].get(key)
+                check(sight and event, "Choose a valid Sight and Sight Event.")
+                if not event["active"]:
+                    ref = (side, sight, key)
+                    check(retained[ref] > 0, "Cannot assign an inactive Sight Event.")
+                    retained[ref] -= 1
+                events[field] = key
+            if events_only:
+                previous = saved[n - 1].copy()
+                for field in ("startEvent", "endEvent"):
+                    previous.pop(field, None)
+                result.append({**previous, **events})
+                continue
             if editing and leg["points"] == points:
                 result.append(leg)
                 continue
@@ -69,6 +117,7 @@ def plan(db, state, tid, legs, editing=False):
                     mode=mode,
                     points=points,
                     duration=duration,
+                    **events,
                     **metrics,
                 )
             )
@@ -82,6 +131,17 @@ def master(db, state, p):
     loc, trips = state["locations"], state["trips"]
     k = p.get("id", "")
     if kind == "delete":
+        if k in state["sightEvents"]:
+            check(
+                all(
+                    k not in (leg.get("startEvent"), leg.get("endEvent"))
+                    for legs in state["plans"].values()
+                    for leg in legs
+                ),
+                "Cannot delete a Sight Event used by a saved Leg.",
+            )
+            del state["sightEvents"][k]
+            return k
         if k in state["sightTypes"]:
             check(
                 all(v.get("sightType") != k for v in loc.values()),
@@ -104,6 +164,8 @@ def master(db, state, p):
     else:
         name = p["name"].strip()
         check(0 < len(name) <= 80, "Enter a name of up to 80 characters.")
+        if kind == "SE":
+            return sights.save_event(state, k, name, p)
         if kind == "STY":
             return sights.save_type(state, k, name, p)
         if kind == "mode":
@@ -166,7 +228,10 @@ def dispatch(db, s, action, p):
     elif action == "master":
         return {"id": master(db, s, p)}
     elif action == "catalog":
-        return {k: s[k] for k in ("locations", "trips", "modes", "sightTypes")}
+        return {
+            k: s[k]
+            for k in ("locations", "trips", "modes", "sightTypes", "sightEvents")
+        }
     elif action == "home":
         return {"active": active, "trips": {k: t["name"] for k, t in trips.items()}}
     elif action == "cache":
@@ -219,7 +284,7 @@ def dispatch(db, s, action, p):
                 check(
                     isinstance(p["legs"], list) and p["legs"], "Add at least one leg."
                 )
-                s["plans"][active] = plan(db, s, active, p["legs"])
+                s["plans"][active] = plan(db, s, active, p["legs"], saving=True)
         legs = s["plans"].get(active, [])
         if action == "preview":
             ids = p["indices"]
@@ -233,6 +298,7 @@ def dispatch(db, s, action, p):
             "legs": legs,
             "modes": s["modes"],
             "sightTypes": s["sightTypes"],
+            "sightEvents": s["sightEvents"],
             "locations": {i: s["locations"][i] for i in trips[active]["members"]},
         }
     return {}

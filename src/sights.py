@@ -22,10 +22,47 @@ DEFAULT_TYPES = (
 GROUPS = {group for _, group in DEFAULT_TYPES}
 
 
+DEFAULT_EVENTS = (
+    "Check-out",
+    "Sightseeing",
+    "Depart for Inter-Sight",
+    "Arrive on Inter-Sight",
+    "Check-In",
+    "Other",
+)
+
+
+def save_event(state, key, name, payload):
+    events = state["sightEvents"]
+    check(not key or key in events, "Unknown Sight Event.")
+    check(
+        all(
+            i == key or v["name"].casefold() != name.casefold()
+            for i, v in events.items()
+        ),
+        "Sight Event name already exists.",
+    )
+    order = payload["order"]
+    check(type(order) is int and 0 <= order <= 999999, "Invalid display order.")
+    check(isinstance(payload["active"], bool), "Invalid status.")
+    if not key:
+        state["counters"]["SE"] += 1
+        key = f"SE{state['counters']['SE']:03}"
+    events[key] = {"name": name, "order": order, "active": payload["active"]}
+    return key
+
+
 def migrate(state):
     """Upgrade the original untyped catalogue once, in the records transaction."""
+    seed_events = "sightEvents" not in state
+    if seed_events:
+        state["sightEvents"] = {
+            f"SE{i:03}": {"name": name, "order": i, "active": True}
+            for i, name in enumerate(DEFAULT_EVENTS, 1)
+        }
+        state["counters"]["SE"] = len(DEFAULT_EVENTS)
     if "sightTypes" in state:
-        return False
+        return seed_events
     state["sightTypes"] = {
         f"STY{i:03}": {"name": name, "group": group, "active": True}
         for i, (name, group) in enumerate(DEFAULT_TYPES, 1)

@@ -3,6 +3,7 @@ const masterTypes = {
   PL: "Places",
   ST: "Sights",
   STY: "Sight Types",
+  SE: "Sight Events",
   mode: "Travel Modes",
 };
 let catalogBusy = false;
@@ -28,18 +29,21 @@ function catalog(kind, state = {}) {
     if (v.parent) children.get(v.parent).push(id);
   }
   const records =
-    kind === "STY"
-      ? sightTypes
-      : kind === "T"
-        ? trips
-        : kind === "mode"
-          ? Object.fromEntries(
-              entries(modes).map(([id, name]) => [id, { name }]),
-            )
-          : Object.fromEntries(
-              entries(locations).filter(([id]) => id.startsWith(kind)),
-            );
+    kind === "SE"
+      ? data.sightEvents
+      : kind === "STY"
+        ? sightTypes
+        : kind === "T"
+          ? trips
+          : kind === "mode"
+            ? Object.fromEntries(
+                entries(modes).map(([id, name]) => [id, { name }]),
+              )
+            : Object.fromEntries(
+                entries(locations).filter(([id]) => id.startsWith(kind)),
+              );
   const ids = Object.keys(records);
+  if (kind === "SE") ids.sort((a, b) => records[a].order - records[b].order);
   let selected = state.id,
     visible,
     opened = !!state.opened;
@@ -162,11 +166,13 @@ function catalog(kind, state = {}) {
               ]
                 .filter(Boolean)
                 .join(" · ")
-            : kind === "STY"
-              ? item.group + (item.active ? "" : " · Inactive")
-              : kind === "T"
-                ? counts(item.members)
-                : "";
+            : kind === "SE"
+              ? item.order + (item.active ? "" : " · Inactive")
+              : kind === "STY"
+                ? item.group + (item.active ? "" : " · Inactive")
+                : kind === "T"
+                  ? counts(item.members)
+                  : "";
       const row = document.createElement("button");
       row.dataset.id = id;
       row.innerHTML = `<b>${esc(item.name)}</b><small>${esc(id)}${info ? " · " + esc(info) : ""}</small>`;
@@ -255,6 +261,11 @@ function catalog(kind, state = {}) {
     }
     const item = records[selected];
     const fields = [[singular + " ID", selected]];
+    if (kind === "SE")
+      fields.push(
+        ["Display order", item.order],
+        ["Status", item.active ? "Active" : "Inactive"],
+      );
     if (kind === "STY")
       fields.push(
         ["Attribute Group", item.group],
@@ -428,6 +439,12 @@ function catalog(kind, state = {}) {
               .join("")
           : ""
       }
+      ${
+        kind === "SE"
+          ? `<label>Display order<input required type="number" min="0" max="999999" name="order" value="${item.order ?? ids.length + 1}"></label>
+      <label>Status<select name="active"><option value="yes">Active</option><option value="no" ${item.active === false ? "selected" : ""}>Inactive</option></select></label>`
+          : ""
+      }
       ${kind === "STY" ? typeEditor(item) : ""}
       ${kind === "T" ? '<div id="assignments"></div>' : ""}
       <div class="row masterActions"><button type="button" id="cancelEdit">Cancel</button>
@@ -467,7 +484,10 @@ function catalog(kind, state = {}) {
         kind,
         id: id || "",
         ...Object.fromEntries(fields),
-        ...(kind === "STY" ? { active: fields.get("active") === "yes" } : {}),
+        ...(kind === "SE" ? { order: Number(fields.get("order")) } : {}),
+        ...(kind === "STY" || kind === "SE"
+          ? { active: fields.get("active") === "yes" }
+          : {}),
         members,
         ...(removed.length ? { removeBookings: true } : {}),
         ...(booking ? { booking } : {}),

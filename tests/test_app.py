@@ -40,6 +40,65 @@ class TripTests(unittest.TestCase):
             {"start": r, "end": p, "mode": "flight", "duration": "26:15"},
         ]
 
+    def test_event_catalogue(self):
+        events = self.call("catalog")["sightEvents"]
+        self.assertEqual(
+            [v["name"] for v in events.values()],
+            [
+                "Check-out",
+                "Sightseeing",
+                "Depart for Inter-Sight",
+                "Arrive on Inter-Sight",
+                "Check-In",
+                "Other",
+            ],
+        )
+        fields = {"kind": "SE", "order": 0, "active": True}
+        self.call("master", 400, name=" check-IN ", **fields)
+        key = self.call("master", name="Lunch", **fields)["id"]
+        self.call("master", name="Break", id=key, **fields)
+        self.assertEqual(self.call("catalog")["sightEvents"][key]["name"], "Break")
+        self.call("master", kind="delete", id=key)
+        self.call("master", kind="delete", id="SE006")
+        self.assertEqual(len(self.call("catalog")["sightEvents"]), 5)
+
+    @patch("src.routes.road")
+    def test_leg_events(self, road):
+        road.side_effect = lambda spec: {"km": 2, "seconds": 90, "path": spec["points"]}
+        self.call(
+            "master",
+            kind="T",
+            id=self.a,
+            name="A",
+            members=["PL001", "ST0001", "ST0002"],
+        )
+        leg = {"start": ["PL001", "ST0002"], "end": ["PL001", "ST0001"], "mode": "car"}
+        saved = self.call("save", trip=self.a, legs=[leg])["legs"][0]
+        cache = self.call("cache")["entries"]
+        leg.update(startEvent="SE001", endEvent="SE002")
+        with patch("app.calculate") as calc:
+            self.call("save", trip=self.a, legs=[leg])
+            calc.assert_not_called()
+        self.assertEqual(self.call("cache")["entries"], cache)
+        self.assertEqual(self.call("view", trip=self.a)["legs"], [{**saved, **leg}])
+        self.call("master", 400, kind="delete", id="SE001")
+        self.call(
+            "master", kind="SE", name="Check-out", order=1, id="SE001", active=False
+        )
+        for changes in (
+            {"endEvent": "SE001"},
+            {"endEvent": "unknown"},
+            {"end": ["PL001", ""]},
+        ):
+            self.call("save", 400, trip=self.a, legs=[{**leg, **changes}])
+        leg.pop("endEvent")
+        updated = self.call("save", trip=self.a, legs=[leg])["legs"][0]
+        self.assertEqual(updated["startEvent"], "SE001")
+        self.assertNotIn("endEvent", updated)
+        leg.pop("startEvent")
+        self.call("save", trip=self.a, legs=[leg])
+        self.call("save", 400, trip=self.a, legs=[dict(leg, startEvent="SE001")])
+
     def test_sight_types(self):
         types = self.call("catalog")["sightTypes"]
         self.assertEqual(len(types), 10)
@@ -83,6 +142,7 @@ class TripTests(unittest.TestCase):
             state = json.loads(
                 db.execute("select body from records where id=1").fetchone()[0]
             )
+            del state["sightEvents"], state["counters"]["SE"]
             del state["sightTypes"], state["counters"]["STY"]
             del state["locations"]["ST0001"]["sightType"]
             db.execute("update records set body=? where id=1", (json.dumps(state),))
@@ -91,6 +151,8 @@ class TripTests(unittest.TestCase):
         self.assertEqual(catalog["locations"]["ST0001"]["sightType"], "STY010")
         self.assertEqual(catalog["locations"]["ST0002"]["sightType"], "STY002")
         self.assertEqual(catalog["trips"], state["trips"])
+        self.assertEqual(len(catalog["sightEvents"]), 6)
+        self.assertEqual(self.call("view", trip=self.a)["legs"], state["plans"][self.a])
         self.assertEqual(self.call("catalog"), catalog)
         self.assertEqual(len(self.call("view", trip=self.a)["legs"]), 1)
         self.call("master", kind="delete", id="STY001")

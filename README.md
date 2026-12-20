@@ -18,6 +18,12 @@ RouteCraft opens on **Dashboard**. Use **Menu** to collapse or restore navigatio
 4. In **Viewer**, click a row to focus it. Use checkboxes for a subset. Search and mode filters keep hidden selections. Preview produces a schematic PNG of the selected routes in itinerary order.
 5. In **Caches**, expand **Inspect** for entry details. Refresh or remove individual entries, or confirm **Clear all** to empty both shared caches.
 
+## Sight Events
+
+Use **Catalogue → Sight Events** to add, rename, order or deactivate events. Deactivate an event to keep it visible on saved legs while hiding it from new selections. You can delete an event only when no saved leg uses it.
+
+In **Planner**, select a Sight to enable its optional event. For example, select **Check-In** at the destination hotel, then **Check-out** at the same hotel on the next leg. The next leg inherits the location and starts with a blank source event. Changing a Sight clears its event. Choose **Calculate and save** to keep the changes. Event-only edits reuse saved routes. Open a leg in **Viewer** to see its events.
+
 ## Storage and network
 
 SQLite stores records and caches separately in `data/routecraft.sqlite`. Back up this file with the server stopped. Reselect a trip after restart. Route entries expire after 30 days. Refreshing a road entry updates linked leg metrics. Clearing caches leaves saved plans intact.

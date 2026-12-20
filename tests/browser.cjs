@@ -251,10 +251,19 @@ const { chromium } = require("playwright");
     await confirmLeg("Discard changes");
     await click("+ Add leg");
     await p.getByLabel("Destination Place").selectOption("PL001");
-    await p.getByLabel("Destination Sight").selectOption("ST0002");
+    await p
+      .getByRole("combobox", { name: "Destination Sight", exact: true })
+      .selectOption("ST0002");
+    const sourceEvent = p.getByLabel("Source Sight Event");
+    const destEvent = p.getByLabel("Destination Sight Event");
+    await destEvent.selectOption("SE005");
     await click("Apply & Add Next");
+    assert.equal(await sourceEvent.inputValue(), "");
+    await sourceEvent.selectOption("SE001");
+    assert.ok(await destEvent.isDisabled());
     await p.getByLabel("Destination Place").selectOption("PL001");
     await click("Apply");
+    await p.getByText("Check-out", { exact: true }).waitFor();
     const focusLeg = (i) =>
       p
         .locator("#legRows button")
@@ -299,10 +308,13 @@ const { chromium } = require("playwright");
     await p.getByText("Itinerary saved.").waitFor();
     const connected = (await readPlan()).legs;
     assert.deepEqual(connected[1].start, connected[0].end);
+    assert.ok(!connected[1].startEvent);
     await focusLeg(1);
     await click("Edit");
     await p.getByLabel("Destination Place").selectOption("PL001");
-    await p.getByLabel("Destination Sight").selectOption("ST0002");
+    await p
+      .getByRole("combobox", { name: "Destination Sight", exact: true })
+      .selectOption("ST0002");
     await confirmLeg("Apply");
     assert.match(
       await p.locator("#legRows button").last().innerText(),
@@ -337,6 +349,42 @@ const { chromium } = require("playwright");
         name,
       );
     };
+    await click("Planner");
+    await click("Edit");
+    await p.locator("[name=startSight]").selectOption("ST0002");
+    await sourceEvent.selectOption("SE001");
+    await click("Apply");
+    await click("Calculate and save");
+    await p.getByText("Itinerary saved.").waitFor();
+    await click("Viewer");
+    await p.locator("#details").filter({ hasText: "Check-out" }).waitFor();
+    await click("Catalogue");
+    await click("Sight Events");
+    await click("Add Sight Event");
+    await p.locator("#masterForm [name=name]").fill("Lunch");
+    await click("Save");
+    await selected("Lunch");
+    await click("Edit");
+    await p.locator("#masterForm [name=name]").fill("Meal");
+    await click("Save");
+    await selected("Meal");
+    await confirmLeg("Delete");
+    await records.getByText("Check-out", { exact: true }).waitFor();
+    await p.locator("#find").fill("Check-out");
+    await select("Check-out");
+    await click("Edit");
+    await p.locator("#masterForm [name=active]").selectOption("no");
+    await click("Save");
+    await detail.getByText("Inactive").waitFor();
+    await click("Planner");
+    await p.getByText("Check-out (inactive)", { exact: true }).waitFor();
+    await click("Edit");
+    assert.equal(await sourceEvent.inputValue(), "SE001");
+    await p.locator("[name=startSight]").selectOption("");
+    assert.equal(await sourceEvent.inputValue(), "");
+    await click("Apply");
+    await click("Calculate and save");
+    await p.getByText("Itinerary saved.").waitFor();
     await click("Catalogue");
     await click("Sight Types");
     await select("Hotel");

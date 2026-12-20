@@ -1,7 +1,21 @@
-// The editable itinerary contains only route inputs. Selection and calculated
+// The editable itinerary contains route inputs and events. Selection and calculated
 // geometry travel with each row but never count as unsaved edits.
-function legInput({ start, end, mode, duration }) {
-  return { start, end, mode, duration: mode === "flight" ? duration : "" };
+function legInput({
+  start,
+  end,
+  startEvent = "",
+  endEvent = "",
+  mode,
+  duration,
+}) {
+  return {
+    start,
+    end,
+    startEvent,
+    endEvent,
+    mode,
+    duration: mode === "flight" ? duration : "",
+  };
 }
 function createPlanner(snapshot) {
   const compact = matchMedia("(max-width:1050px)");
@@ -321,11 +335,12 @@ function createPlanner(snapshot) {
     });
     if (compact.matches) scrollTo(0, scroll);
   }
-  function endpointInfo(name, [place, sight]) {
+  function endpointInfo(name, [place, sight], event) {
     const type =
       snapshot.sightTypes[snapshot.locations[sight]?.sightType]?.name;
     return `<h4>${name}</h4><dl><dt>Place</dt><dd>${esc(snapshot.locations[place].name)}</dd>
       <dt>Sight</dt><dd>${sight ? esc(label([place, sight])) : "None"}</dd>
+      ${sight ? `<dt>Sight Event</dt><dd>${esc(eventLabel(event))}</dd>` : ""}
       ${type ? `<dt>Sight type</dt><dd>${esc(type)}</dd>` : ""}</dl>`;
   }
   function view(message = "") {
@@ -345,7 +360,7 @@ function createPlanner(snapshot) {
     $("#legDetail").scrollTop = 0;
     detail.innerHTML = `<div class="row"><h3>Leg ${index + 1}</h3><button id="editLeg">Edit</button>
       <button class="danger" id="deleteLeg">Delete</button></div>
-      <div class="legEndpoints"><div>${endpointInfo("Source", start)}</div><div>${endpointInfo("Destination", end)}</div></div>
+      <div class="legEndpoints"><div>${endpointInfo("Source", start, r.input.startEvent)}</div><div>${endpointInfo("Destination", end, r.input.endEvent)}</div></div>
       <h4>Travel information</h4><dl><dt>Mode</dt><dd>${esc(snapshot.modes[mode])}</dd>
       <dt>Status</dt><dd>${status(r, index)}</dd>
       ${r.route ? `<dt>Distance</dt><dd>${r.route.km.toFixed(2)} km</dd><dt>Duration</dt><dd>${metrics([r.route]).split(" · ")[1]}</dd>` : duration ? `<dt>Flight time</dt><dd>${esc(duration)}</dd>` : ""}</dl>
@@ -373,9 +388,10 @@ function createPlanner(snapshot) {
     const endpoint = (
       side,
       name,
-    ) => `<fieldset ${i && side === "start" ? "disabled" : ""}><legend>${name}${i && side === "start" ? " · From previous leg" : ""}</legend>
+    ) => `<fieldset><legend>${name}${i && side === "start" ? " · From previous leg" : ""}</legend>
       <label>${name} Place<select required name="${side}Place"><option value="">Choose…</option>${options(names(""), original[side][0])}</select></label>
-      <label>${name} Sight<select name="${side}Sight"></select></label><small></small></fieldset>`;
+      <label>${name} Sight<select name="${side}Sight"></select></label><small></small>
+      <label>${name} Sight Event<select name="${side}Event"></select></label></fieldset>`;
     detail.innerHTML = `<form id="legForm"><h3>${action}</h3>
       ${endpoint("start", "Source")}${endpoint("end", "Destination")}
       <label>Mode<select name="mode">${options(snapshot.modes, original.mode)}</select></label>
@@ -386,8 +402,18 @@ function createPlanner(snapshot) {
       f = form.elements;
     for (const side of ["start", "end"]) {
       const place = f[side + "Place"],
-        sight = f[side + "Sight"];
+        sight = f[side + "Sight"],
+        event = f[side + "Event"];
+      if (i && side === "start") place.disabled = sight.disabled = true;
+      const choices = entries(snapshot.sightEvents)
+        .filter(([, item]) => item.active)
+        .sort(([, a], [, b]) => a.order - b.order)
+        .map(([id, item]) => [id, item.name]);
       sight.onchange = () => {
+        event.disabled = !sight.value;
+        event.innerHTML =
+          '<option value="">None</option>' +
+          options(Object.fromEntries(choices));
         sight.closest("fieldset").querySelector("small").textContent =
           snapshot.sightTypes[snapshot.locations[sight.value]?.sightType]
             ?.name || "";
@@ -401,6 +427,10 @@ function createPlanner(snapshot) {
       place.onchange();
       sight.value = original[side][1];
       sight.onchange();
+      const saved = original[side + "Event"];
+      if (saved && !snapshot.sightEvents[saved].active)
+        event.add(new Option(eventLabel(saved), saved, false, true));
+      event.value = saved || "";
     }
     f.mode.onchange = () => {
       $("#flightTime").hidden = f.duration.disabled = f.mode.value !== "flight";
@@ -419,6 +449,8 @@ function createPlanner(snapshot) {
       const input = legInput({
         start: [f.startPlace.value, f.startSight.value],
         end: [f.endPlace.value, f.endSight.value],
+        startEvent: f.startEvent.value,
+        endEvent: f.endEvent.value,
         mode: f.mode.value,
         duration: f.duration.value,
       });
@@ -436,6 +468,15 @@ function createPlanner(snapshot) {
   }
   function revise(row, input) {
     if (same(row?.input, input)) return row;
+    if (
+      row &&
+      same(row.input, {
+        ...input,
+        startEvent: row.input.startEvent,
+        endEvent: row.input.endEvent,
+      })
+    )
+      return { input, checked: row.checked, changed: true, route: row.route };
     return { input, checked: row?.checked ?? true, changed: !!row };
   }
   // Build a separate proposal. A cancelled confirmation must leave both
@@ -444,7 +485,11 @@ function createPlanner(snapshot) {
     const affected = [];
     proposed.forEach((row, i) => {
       if (!i || same(row.input.start, proposed[i - 1].input.end)) return;
-      const input = { ...row.input, start: proposed[i - 1].input.end };
+      const input = {
+        ...row.input,
+        start: proposed[i - 1].input.end,
+        startEvent: "",
+      };
       proposed[i] = revise(row, input);
       affected.push(i + 1);
     });
