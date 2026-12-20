@@ -1,0 +1,158 @@
+#planner [hidden] {
+  display: none;
+}
+#planner .catalogBody {
+  height: max(360px, calc(100dvh - 296px));
+}
+#legList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#legRows {
+  overflow: auto;
+}
+#legRows article {
+  flex-wrap: nowrap;
+  gap: 5px;
+  padding: 5px;
+  margin-bottom: 6px;
+}
+#legRows button {
+  background: white;
+  color: #163735;
+  border: none;
+  padding: 9px 5px;
+  overflow-wrap: anywhere;
+}
+#legRows article:has([aria-current]),
+#legRows button[aria-current],
+#legRows button:hover {
+  background: #e6f5f2;
+  color: #104d44;
+}
+#legRows article:has([aria-current]) {
+  border-left: 4px solid #096659;
+}
+#legRows small {
+  margin-top: 5px;
+}
+#planner input[type="checkbox"] {
+  flex-shrink: 0;
+}
+#planner h3 {
+  margin: 0;
+  flex: 1 1 120px;
+}
+#planner dl {
+  display: grid;
+  grid-template-columns: 31% minmax(0, 1fr);
+  gap: 10px;
+}
+#planner dt {
+  color: #496461;
+}
+#planner dd {
+  margin: 0;
+}
+#planner .legEndpoints {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 0 20px;
+}
+#planner .legEndpoints dl {
+  margin-bottom: 0;
+}
+#planner .legEndpoints dt {
+  overflow-wrap: normal;
+}
+#planner .legEndpoints dl {
+  grid-template-columns: minmax(75px, 31%) minmax(0, 1fr);
+}
+#planner h4 {
+  border-top: 1px solid #dae4de;
+  padding-top: 14px;
+  margin: 18px 0 10px;
+}
+#planner form {
+  border: 0;
+  padding: 0;
+}
+#planner fieldset {
+  min-width: 0;
+  border: 1px solid #dae4de;
+  border-radius: 9px;
+  margin: 12px 0;
+}
+#planner legend {
+  color: #096659;
+  font-weight: bold;
+}
+#planner .danger:hover {
+  background: #9b341e;
+  color: white;
+}
+#planner footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 10px 0;
+  background: #f3f5f0;
+}
+#planner footer strong {
+  margin-right: auto;
+}
+#planNotice:not(:empty) {
+  padding: 6px 0;
+}
+#legBack {
+  display: none;
+}
+@media (max-width: 1050px) {
+  #planner .catalogBody {
+    height: auto;
+  }
+  #planner .opened #legList,
+  #planner .catalogBody:not(.opened) #legDetail {
+    display: none;
+  }
+  #legRows {
+    overflow: visible;
+  }
+  #legBack {
+    display: inline-block;
+    margin-bottom: 12px;
+  }
+  #planner footer {
+    position: static;
+  }
+}
+
+#planner #map {
+  height: clamp(240px, 40dvh, 600px);
+  isolation: isolate;
+}
+#planner #legDetail.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: white;
+  overflow: auto;
+  border-radius: 0;
+}
+#planner .expanded #map {
+  height: calc(100dvh - 200px);
+  min-height: 250px;
+}
+#planner .stopNumber {
+  font-weight: bold;
+  padding: 2px 6px;
+}
+#planner #routeMessage {
+  color: #923715;
+}
+#planner footer button:disabled,
+#planActions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

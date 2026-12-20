@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>RouteCraft</title>
+  <link rel="stylesheet" href="/static/planner.css" />
+  <link rel="icon" type="image/png" href="/static/logo-routecraft-short.png" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f5f0;
+      color: #163735;
+      font: 16px/1.5 system-ui;
+    }
+    header,
+    #navigation,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      background: #103b38;
+      color: white;
+      padding: 18px 5%;
+    }
+    .brand {
+      margin-right: auto;
+      background: white;
+      border-radius: 8px;
+      padding: 3px 6px;
+    }
+    .brand img {
+      display: block;
+      height: 48px;
+      width: auto;
+    }
+    .brand .compact,
+    #menu[aria-expanded="false"] + .brand .full {
+      display: none;
+    }
+    #menu[aria-expanded="false"] + .brand .compact {
+      display: block;
+    }
+    @media (max-width: 800px) {
+      .brand .full {
+        display: none;
+      }
+      .brand .compact {
+        display: block;
+      }
+    }
+    main,
+    #error {
+      width: 94%;
+      margin: 18px auto;
+    }
+    input,
+    button,
+    select {
+      font: inherit;
+      padding: 8px 12px;
+      border: 1px solid #bccdc6;
+      border-radius: 7px;
+      max-width: 100%;
+      background: white;
+      color: inherit;
+    }
+    header select {
+      color: #163735;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover,
+    button.active,
+    .primary {
+      background: #096659;
+      color: white;
+    }
+    section,
+    form,
+    article {
+      padding: 18px;
+      background: white;
+      border: 1px solid #dae4de;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+    article {
+      padding: 10px;
+    }
+    article button:first-of-type {
+      flex: 1;
+      text-align: left;
+    }
+    h2 {
+      margin-top: 0;
+    }
+    small,
+    label {
+      display: block;
+      color: #496461;
+    }
+    label input:not([type="checkbox"]),
+    label select {
+      display: block;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    #map {
+      height: 420px;
+      border-radius: 12px;
+      background: #dbe6df;
+    }
+    #error,
+    .warning {
+      color: #a23116;
+      font-weight: bold;
+    }
+    #error:empty {
+      display: none;
+    }
+    img {
+      max-width: 100%;
+    }
+    aside {
+      position: sticky;
+      top: 12px;
+      align-self: start;
+    }
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: #096659;
+    }
+    @media (max-width: 800px) {
+      .grid {
+        display: block;
+      }
+      aside {
+        position: static;
+      }
+      #map {
+        height: 320px;
+      }
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      min-height: calc(100vh - 84px);
+    }
+    #navigation {
+      background: white;
+      align-self: start;
+      position: sticky;
+      top: 0;
+      padding: 16px;
+      display: grid;
+      width: 210px;
+      max-height: 100dvh;
+      overflow: auto;
+    }
+    #navigation button {
+      text-align: left;
+      border-color: transparent;
+    }
+    #menu {
+      background: transparent;
+    }
+    #navigation[hidden] {
+      display: none;
+    }
+    #breadcrumbs ol {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      padding: 6px 3%;
+      margin: 0;
+      list-style: none;
+      background: white;
+      border-bottom: 1px solid #dae4de;
+      color: #0f172a;
+      font-size: 14px;
+    }
+    #breadcrumbs li {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+    #breadcrumbs li + li::before {
+      content: "›" / "";
+      color: #788983;
+      margin: 0 8px;
+    }
+    #breadcrumbs button {
+      padding: 6px 4px;
+      border: none;
+      color: #096659;
+    }
+    #breadcrumbs button:hover {
+      background: #e6f5f2;
+      text-decoration: underline;
+    }
+    #breadcrumbs [aria-current] {
+      padding: 6px 0;
+      font-weight: 700;
+    }
+    .content {
+      grid-column: 2;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .grid > * {
+      min-width: 0;
+    }
+    @media (max-width: 800px) {
+      .workspace {
+        display: block;
+      }
+      #navigation {
+        position: static;
+        width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      header {
+        padding: 12px;
+      }
+      header select {
+        flex: 1;
+        min-width: 120px;
+      }
+    }
+    .tiles {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+      gap: 16px;
+    }
+    .stat {
+      text-align: left;
+      padding: 18px 22px;
+      border-top: 4px solid #168675;
+    }
+    .stat strong {
+      display: block;
+      font-size: 2rem;
+    }
+    .tripCard h3 {
+      margin: 4px 0 12px;
+    }
+    summary {
+      cursor: pointer;
+      padding: 9px 0;
+      border-top: 1px solid #dae4de;
+    }
+    .tripCard .row {
+      margin-top: 14px;
+    }
+    #subnav {
+      display: grid;
+      margin-left: 12px;
+      border-left: 2px solid #dae4de;
+      padding-left: 6px;
+      grid-column: 1/-1;
+    }
+    .catalogTitle {
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .catalogTitle h2, #masterDetail h3 { margin: 0; }
+    .catalogBody {
+      display: grid;
+      grid-template-columns: minmax(0, 35fr) minmax(0, 65fr);
+      gap: 16px;
+      height: max(360px, calc(100dvh - 245px));
+    }
+    .catalogBody > section {
+      min-width: 0;
+      overflow: auto;
+      margin: 0;
+    }
+    #masterList {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #records { overflow: auto; }
+    #records button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      border-left: 4px solid transparent;
+      padding: 12px;
+      margin-bottom: 4px;
+    }
+    #records button:hover, #records button[aria-current] {
+      background: #e6f5f2;
+      color: #104d44;
+    }
+    #records button[aria-current] { border-left-color: #096659; }
+    #records small { margin-top: 4px; }
+    #masterDetail dl {
+      display: grid;
+      grid-template-columns: 35% 1fr;
+      gap: 10px;
+      padding: 18px 0;
+      border-block: 1px solid #dae4de;
+    }
+    #masterDetail dd { margin: 0; min-width: 0; }
+    #masterDetail dt, #count { color: #496461; }
+    #masterDetail form { border: none; padding: 0; margin: 0; }
+    #masterDetail details { margin-top: 10px; }
+    #masterDetail details label { margin-left: 22px; }
+    #masterDetail [hidden] { display: none; }
+    #masterDetail fieldset {
+      min-width: 0;
+      margin: 18px 0;
+      padding: 4px 14px 10px;
+      border: 1px solid #c9ddd6;
+      border-radius: 10px;
+    }
+    #masterDetail legend { font-weight: 600; color: #096659; }
+    #masterDetail textarea {
+      width: 100%;
+      min-height: 5em;
+      resize: vertical;
+      font: inherit;
+      padding: 8px;
+      border: 1px solid #bccdc6;
+      border-radius: 7px;
+    }
+    #masterDetail dd { white-space: pre-wrap; }
+    #masterDetail a { color: #096659; }
+    #masterDetail h3 { flex: 1 1 160px; }
+    #masterDetail :focus-visible, #records button:focus-visible {
+      outline: 2px solid #096659;
+      outline-offset: -2px;
+    }
+    #masterDetail summary { background: #f3f7f6; padding: 10px; }
+    #masterDetail summary label { display: inline; margin: 0; }
+    #masterDetail input[type="checkbox"] { vertical-align: middle; }
+    #masterDetail .danger:hover { background: #9b341e; color: white; }
+    .masterActions {
+      position: sticky;
+      bottom: 0;
+      padding-block: 12px;
+      background: white;
+    }
+    #backList { display: none; }
+    @media (max-width: 1050px) {
+      .catalogBody { display: block; height: auto; }
+      .catalogBody.opened #masterList,
+      .catalogBody:not(.opened) #masterDetail { display: none; }
+      #backList { display: inline-block; margin-bottom: 12px; }
+      .catalogBody > section, #records { overflow: visible; }
+    }
+    .danger {
+      color: #9b341e;
+    }
+    form {
+      max-width: 650px;
+    }
+    form label {
+      margin: 10px 0;
+    }
+    form input:not([type="checkbox"]),
+    form select {
+      width: 100%;
+    }
+    @media (max-width: 800px) {
+      #subnav {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .row > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+    #map {
+      overflow-wrap: normal;
+    }
+    @media (max-width: 1050px) {
+      .grid {
+        display: block;
+      }
+      aside {
+        position: static;
+      }
+    }
+    @media (max-width: 500px) {
+      .row > div:has(select),
+      .row > label {
+        width: 100%;
+      }
+      .row select {
+        width: 100%;
+      }
+      section {
+        padding: 12px;
+      }
+    }
+  </style>
+  <header>
+    <button
+      id="menu"
+      aria-controls="navigation"
+      aria-expanded="true"
+      onclick="toggleMenu()"
+    >
+      ☰ Menu
+    </button>
+    <span class="brand">
+      <img class="full" src="/static/logo-routecraft-long.png" alt="RouteCraft" />
+      <img class="compact" src="/static/logo-routecraft-short.png" alt="RouteCraft" />
+    </span>
+    <label for="trip">Active trip</label>
+    <select id="trip" aria-label="Active trip"></select>
+  </header>
+  <div class="workspace">
+    <nav id="navigation" aria-label="Main"></nav>
+    <div class="content">
+      <nav id="breadcrumbs" aria-label="Breadcrumb"><ol></ol></nav>
+      <div id="error" role="alert"></div>
+      <main></main>
+    </div>
+  </div>
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="/static/sights.js"></script>
+  <script defer src="/static/catalog.js"></script>
+  <script defer src="/static/planner.js"></script>
+  <script defer src="/static/ui.js"></script>
+</html>
