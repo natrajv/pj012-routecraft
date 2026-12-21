@@ -3,3 +3,28 @@
 __pycache__/
 data/*.sqlite*
 .ruff_cache/
+.pytest_cache/
+*.py[cod]
+
+# Local trips, backups and synchronization metadata
+/data/
+*.sqlite*
+*.db
+*.ffs_db
+.arch/
+.rback/
+.versions/
+*.zip
+*.bak
+
+# Credentials and temporary files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+secrets*.json
+*.tmp
+*.log
+*~
