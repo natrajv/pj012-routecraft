@@ -10,6 +10,7 @@ from pathlib import Path
 from flask import Flask, request, session
 
 from src import sights
+from src.export import excel_response
 from src.routes import TTL, cached, calculate, check, preview
 
 app = Flask(__name__, static_folder="src/static")
@@ -75,6 +76,11 @@ def plan(db, state, tid, legs, editing=False, saving=False):
             for k in ("startEvent", "endEvent")
         )
     )
+    # An insertion shifts indices. Match saved geometry by route inputs,
+    # never by position or client-supplied distances.
+    reusable = {}
+    if saving and len(legs) > len(saved):
+        reusable = {json.dumps(route_input(old)): old for old in saved}
     result = []
     for n, leg in enumerate(legs, 1):
         try:
@@ -99,8 +105,9 @@ def plan(db, state, tid, legs, editing=False, saving=False):
                     check(retained[ref] > 0, "Cannot assign an inactive Sight Event.")
                     retained[ref] -= 1
                 events[field] = key
-            if events_only:
-                previous = saved[n - 1].copy()
+            match = reusable.get(json.dumps(route_input(leg))) if reusable else None
+            if events_only or (match and match["points"] == points):
+                previous = (saved[n - 1] if events_only else match).copy()
                 for field in ("startEvent", "endEvent"):
                     previous.pop(field, None)
                 result.append({**previous, **events})
@@ -216,6 +223,30 @@ def master(db, state, p):
     return k
 
 
+def cache_labels(state):
+    labels = {}
+    for legs in state["plans"].values():
+        for leg in legs:
+            if not leg.get("route"):
+                continue
+            endpoints = [
+                " / ".join(state["locations"][k]["name"] for k in leg[side] if k)
+                for side in ("start", "end")
+            ]
+            mode = state["modes"][leg["mode"]]
+            labels.setdefault(leg["route"], set()).add(" → ".join(endpoints) + " · " + mode)
+    return labels
+
+
+def route_label(labels, token, spec):
+    if token in labels:
+        return " | ".join(sorted(labels[token]))
+    route = json.loads(spec)
+    points = " → ".join(f"{y:.4f}, {x:.4f}" for y, x in route.get("points", []))
+    mode = {"driving": "Car", "foot": "Walk"}.get(route.get("profile"), "")
+    return " · ".join(filter(None, [points, mode]))
+
+
 def dispatch(db, s, action, p):
     trips = s["trips"]
     active = session.get("trip")
@@ -252,19 +283,21 @@ def dispatch(db, s, action, p):
                         for leg in legs:
                             if leg.get("route") == p["id"]:
                                 leg.update(value)
+        labels = cache_labels(s)
         return {
             "entries": [
                 {
                     "id": k,
                     "kind": t,
+                    **({"label": route_label(labels, k, spec)} if t == "route" else {}),
                     "updated": u,
                     "hit": h,
                     "status": "expired"
                     if t == "route" and time.time() - u >= TTL
                     else "ready",
                 }
-                for k, t, u, h in db.execute(
-                    "select id,kind,updated,hit from cache order by updated desc"
+                for k, t, u, h, spec in db.execute(
+                    "select id,kind,updated,hit,case when kind='route' then spec end from cache order by updated desc"
                 )
             ]
         }
@@ -286,6 +319,18 @@ def dispatch(db, s, action, p):
                 )
                 s["plans"][active] = plan(db, s, active, p["legs"], saving=True)
         legs = s["plans"].get(active, [])
+        if action == "excel":
+            scope = p.get("scope")
+            ids = p.get("indices")
+            check(scope in ("all", "selected", "filtered"), "Choose an export scope.")
+            check(
+                isinstance(ids, list) and ids
+                and all(type(i) is int and 0 <= i < len(legs) for i in ids)
+                and len(set(ids)) == len(ids)
+                and (scope != "all" or len(ids) == len(legs)),
+                "Select saved legs or reload the Viewer.",
+            )
+            return excel_response(s, active, scope, sorted(ids))
         if action == "preview":
             ids = p["indices"]
             check(

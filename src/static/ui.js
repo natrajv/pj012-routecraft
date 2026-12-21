@@ -212,7 +212,7 @@ function summary(l) {
 }
 function eventLabel(id) {
   const event = data.sightEvents[id];
-  return event ? event.name + (event.active ? "" : " (inactive)") : "None";
+  return event ? event.name + (event.active ? "" : " (inactive)") : id || "None";
 }
 function viewer() {
   if (!legs.length) {
@@ -220,15 +220,39 @@ function viewer() {
       "<h2>Viewer</h2><section>No saved legs yet. Open Planner to add your first leg.</section>";
     return;
   }
+  const used = new Set(legs.flatMap(l => [l.startEvent, l.endEvent]).filter(Boolean));
+  const events = entries(data.sightEvents)
+    .filter(([id, item]) => item.active || used.has(id))
+    .sort(([, a], [, b]) => a.order - b.order)
+    .map(([id]) => id);
+  const labels = Object.fromEntries([...new Set([...events, ...used])].map(id => [id, eventLabel(id)]));
   selected = new Set(legs.keys());
   focusIndex = 0;
   main.innerHTML = `<h2>Viewer</h2><p>Itinerary · ${metrics(legs)}</p>
  <div class="grid"><div><p class="row"><input aria-label="Search" id="search" placeholder="Find a Place or Sight" oninput="renderSelection()">
- <select aria-label="Filter mode" id="mode" onchange="renderSelection()"><option value="">All modes</option>${options(data.modes)}</select></p>
+ <select aria-label="Filter mode" id="mode" onchange="renderSelection()"><option value="">All modes</option>${options(data.modes)}</select>
+ <select aria-label="Filter Sight Event" id="filterEvent" onchange="renderSelection()"><option value="">All events</option>${options(labels)}<option value="none">No event</option></select></p>
  ${button("Select All", "visible().forEach(i=>selected.add(i));renderSelection()")} ${button("Deselect All", "selected.clear();renderSelection()")}
- <p id="total"></p><div id="rows"></div></div>
- <aside><div id="map"></div><section id="details"></section>${button("Preview selected PNG", "png()")}<div id="preview"></div></aside></div>`;
+ <p id="total"></p>
+ <div class="row"><select aria-label="Export scope" id="scope"></select><button id="xlsx">Export Excel</button></div><div id="rows"></div></div>
+ <aside><div id="viewerMap"><div class="row">
+ <button id="viewerFit">Fit Routes</button><button id="viewerExpand">Full Screen</button></div>
+ <div id="map"></div></div><section id="details"></section>${button("Preview selected PNG", "png()")}<div id="preview"></div></aside></div>`;
   openRouteMap();
+  const panel = $("#viewerMap"), expand = $("#viewerExpand");
+  expand.disabled = !map;
+  $("#viewerFit").onclick = fitViewer;
+  expand.onclick = () => {
+    const full = panel.classList.toggle("expanded");
+    expand.textContent = full ? "Exit Full Screen" : "Full Screen";
+    map.invalidateSize({animate:false});
+    expand.focus();
+  };
+  panel.onkeydown = e => {
+    if (e.key === "Escape" && panel.classList.contains("expanded")) expand.click();
+  };
+  $("#scope").onchange = updateExport;
+  $("#xlsx").onclick = exportExcel;
   renderSelection();
 }
 function closeRouteMap(){
@@ -248,10 +272,37 @@ function openRouteMap() {
     layers = L.layerGroup().addTo(map);
   } else $("#map").textContent = "Map unavailable. Check your connection.";
 }
+function fitViewer() {
+  drawRoutes(legs.map((route,i)=>({route,i})).filter(({i})=>selected.has(i)),focusIndex);
+}
+function scopeIndices(scope) {
+  if (scope === "filtered") return visible();
+  return [...legs.keys()].filter(i => scope === "all" || selected.has(i));
+}
+function updateExport() {
+  $("#xlsx").disabled = !scopeIndices($("#scope").value).length;
+}
+async function exportExcel() {
+  const scope = $("#scope").value, indices = scopeIndices(scope);
+  if (!indices.length) return;
+  const res = await fetch("/api/excel", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({trip:active, scope, indices})
+  });
+  if (!res.ok) throw Error((await res.json()).error || "Export failed");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = decodeURIComponent(res.headers.get("X-Filename"));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
 function visible() {
+  const event = $("#filterEvent").value;
   return [...legs.keys()].filter((i) => {
     const l = legs[i];
     return (
+      (!event || (event === "none" ? !l.startEvent && !l.endEvent :
+        [l.startEvent, l.endEvent].includes(event))) &&
       (!$("#mode").value || l.mode === $("#mode").value) &&
       [...l.start, ...l.end].some(
         (k) =>
@@ -264,12 +315,21 @@ function visible() {
   });
 }
 function renderSelection() {
+  const badge = id => id ? ' <span class="eventBadge">' + esc(eventLabel(id)) + '</span>' : "";
+  const scope = $("#scope");
+  scope.innerHTML = options({
+    all: `All legs (${legs.length})`,
+    selected: `Selected (${selected.size})`,
+    filtered: `Filtered (${visible().length})`
+  }, scope.value);
+  updateExport();
+  $("#viewerFit").disabled = !map || !selected.size;
   $("#rows").innerHTML =
     visible()
       .map((i) => {
         const l = legs[i];
         return `<article class="row"><input type="checkbox" aria-label="Select leg ${i + 1}" ${selected.has(i) ? "checked" : ""} onchange="selected[this.checked?'add':'delete'](${i});renderSelection()">
- ${button(`${i + 1}. ${title(l.start)} → ${title(l.end)}<br>${summary(l)}`, `focusIndex=${i};selected.add(${i});renderSelection()`, focusIndex === i && selected.has(i) ? "active" : "")}</article>`;
+ ${button(`${i + 1}. ${title(l.start)}${badge(l.startEvent)} → ${title(l.end)}${badge(l.endEvent)}<br>${summary(l)}`, `focusIndex=${i};selected.add(${i});renderSelection()`, focusIndex === i && selected.has(i) ? "active" : "")}</article>`;
       })
       .join("") || "No matches.";
   const rows = legs.filter((_, i) => selected.has(i));
@@ -284,7 +344,7 @@ function renderSelection() {
         "<br>",
       )
     : "Choose a row for details.";
-  drawRoutes(legs.map((route,i)=>({route,i})).filter(({i})=>selected.has(i)),focusIndex);
+  fitViewer();
 }
 function drawRoutes(routes,focus,onFocus,fit=true){
   if (!map) return;
@@ -340,7 +400,7 @@ async function caches(op, id) {
     "<p></p>" +
     (entries
       .map(
-        (e) => `<article>${e.kind} · ${e.id.slice(0, 10)} · ${e.status}
+        (e) => `<article>${e.label ? `<strong>${esc(e.label)}</strong><br>` : ""}${e.kind} · ${e.id.slice(0, 10)} · ${e.status}
  <details><summary>Inspect</summary><small>${e.id}</small><p>Updated ${date(e.updated)} · Last hit ${date(e.hit)}</p></details>
  ${button("Refresh", `caches('refresh','${e.id}')`)} ${button("Remove", `caches('remove','${e.id}')`)}</article>`,
       )

@@ -2,6 +2,9 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from io import BytesIO
+from xml.etree import ElementTree
+from zipfile import ZipFile
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
@@ -39,6 +42,81 @@ class TripTests(unittest.TestCase):
             {"start": q, "end": r, "mode": "walk"},
             {"start": r, "end": p, "mode": "flight", "duration": "26:15"},
         ]
+
+    @patch("src.routes.road")
+    def test_insertion_reuses_routes_and_keeps_bookings(self, road):
+        road.side_effect = lambda spec: {"km": 3, "seconds": 90, "path": spec["points"]}
+        self.call("master", kind="T", id=self.a, name="A",
+                  members=["PL001", "PL002", "ST0001", "ST0002"])
+        self.update_sight(booking={"tripId": self.a, "foodOverride": 200})
+        bookings = self.call("catalog")["trips"][self.a]["bookings"]
+        a, b, c = self.legs
+        b["endEvent"] = "SE005"
+        c["startEvent"] = "SE001"
+        self.call("save", trip=self.a, legs=self.legs)
+        hotel = ["PL001", "ST0002"]
+        inserted = dict(start=a["end"], end=hotel, mode="car")
+        self.call("cache", op="clear", confirm=True)
+        with patch("app.calculate", wraps=routes.calculate) as calculate:
+            saved = self.call("save", trip=self.a,
+                              legs=[a, inserted, dict(b, start=hotel), c])["legs"]
+            self.assertEqual(calculate.call_count, 2)
+        self.assertEqual(saved[2]["endEvent"], "SE005")
+        self.assertEqual(saved[3]["startEvent"], "SE001")
+        self.assertEqual(self.call("view", trip=self.a)["legs"], saved)
+        self.assertEqual(self.call("catalog")["trips"][self.a]["bookings"], bookings)
+
+    @patch("src.routes.road")
+    def test_shared_and_unreferenced_routes(self, road):
+        road.side_effect = lambda spec: {"km": 3, "seconds": 90, "path": spec["points"]}
+        for trip in (self.a, self.b):
+            self.call("select", trip=trip)
+            self.call("save", trip=trip, legs=self.legs[:1])
+        entry, = self.call("cache")["entries"]
+        self.assertEqual(entry["label"], "One → Two · Car")
+        for trip in (self.a, self.b):
+            self.call("select", trip=trip)
+            self.call("save", trip=trip, legs=[], clearItinerary=True)
+        orphan, = self.call("cache", op="refresh", id=entry["id"])["entries"]
+        self.assertEqual(orphan["id"], entry["id"])
+        self.assertIn("10.0000, 20.0000", orphan["label"])
+        self.assertEqual(self.call("cache", op="remove", id=entry["id"])["entries"], [])
+
+    @patch("src.routes.road")
+    def test_excel(self, road):
+        road.side_effect = lambda spec: {"km": 0, "seconds": 90, "path": spec["points"]}
+        self.legs[1]["endEvent"] = "SE005"
+        self.legs[2]["startEvent"] = "SE001"
+        saved = self.call("save", trip=self.a, legs=self.legs)["legs"]
+        for bad in ([], [1, 1], [-1], [3], [True]):
+            self.call("excel", 400, trip=self.a, scope="selected", indices=bad)
+        self.call("excel", 400, trip=self.b, scope="all", indices=[0])
+        for scope, ids in (("all", [0, 1, 2]), ("selected", [2, 0]), ("filtered", [1])):
+            reply = self.client.post("/api/excel", json=dict(trip=self.a, scope=scope, indices=ids))
+            self.assertEqual(reply.status_code, 200)
+            self.assertIn("RouteCraft-A-", reply.headers["X-Filename"])
+            with ZipFile(BytesIO(reply.data)) as archive:
+                def xml(name):
+                    return ElementTree.fromstring(archive.read("xl/" + name + ".xml"))
+                self.assertEqual([x.get("name") for x in xml("workbook").findall(".//{*}sheet")],
+                                 ["Legs", "Summary"])
+                def numbers(sheet):
+                    return {c.get("r"): float(c.findtext("{*}v"))
+                            for c in xml("worksheets/sheet" + sheet).iterfind(".//{*}c")
+                            if c.get("t") is None and c.findtext("{*}v")}
+                legs, summary = numbers("1"), numbers("2")
+                self.assertEqual([legs[f"A{i+2}"] for i in range(len(ids))],
+                                 [i+1 for i in sorted(ids)])
+                self.assertEqual(summary["B5"], len(ids))
+                for field, col, cumulative, cell, divisor in (
+                    ("km", "I", "K", "B8", 1), ("seconds", "J", "L", "B9", 86400)
+                ):
+                    expected = sum(saved[i][field] for i in ids) / divisor
+                    self.assertAlmostEqual(summary[cell], expected)
+                    self.assertAlmostEqual(legs[col + str(len(ids)+2)], expected)
+                    self.assertAlmostEqual(legs[cumulative + str(len(ids)+1)], expected)
+                charts = [name for name in archive.namelist() if name.startswith("xl/charts/")]
+                self.assertEqual(len(charts), 1 if scope == "filtered" else 2)
 
     def test_event_catalogue(self):
         events = self.call("catalog")["sightEvents"]

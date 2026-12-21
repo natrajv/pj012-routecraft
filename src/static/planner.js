@@ -364,22 +364,26 @@ function createPlanner(snapshot) {
       <h4>Travel information</h4><dl><dt>Mode</dt><dd>${esc(snapshot.modes[mode])}</dd>
       <dt>Status</dt><dd>${status(r, index)}</dd>
       ${r.route ? `<dt>Distance</dt><dd>${r.route.km.toFixed(2)} km</dd><dt>Duration</dt><dd>${metrics([r.route]).split(" · ")[1]}</dd>` : duration ? `<dt>Flight time</dt><dd>${esc(duration)}</dd>` : ""}</dl>
-      <div class="row"><button id="up" ${!index ? "disabled" : ""}>Move up</button>
+      <div class="row"><button id="insertBefore">Insert before</button>
+      <button id="insertAfter">Insert after</button>
+      <button id="up" ${!index ? "disabled" : ""}>Move up</button>
       <button id="down" ${index === rows.length - 1 ? "disabled" : ""}>Move down</button></div>`;
     $("#editLeg").onclick = () => edit(index);
+    $("#insertBefore").onclick = () => edit(index, true);
+    $("#insertAfter").onclick = () => edit(index + 1, true);
     $("#deleteLeg").onclick = remove;
     $("#up").onclick = () => move(-1);
     $("#down").onclick = () => move(1);
   }
-  function edit(i) {
+  function edit(i, inserting = false) {
     const add = i === rows.length;
-    const original = rows[i]?.input || {
-      start: rows.at(-1)?.input.end || ["", ""],
+    const original = (!inserting && rows[i]?.input) || {
+      start: rows[i - 1]?.input.end || ["", ""],
       end: ["", ""],
       mode: "car",
       duration: "",
     };
-    const action = (add ? "Add" : "Edit") + " leg " + (i + 1);
+    const action = (inserting ? "Insert" : add ? "Add" : "Edit") + " leg " + (i + 1);
     const prior = body.classList.contains("opened");
     if (!prior) scroll = scrollY;
     body.classList.add("opened");
@@ -397,7 +401,7 @@ function createPlanner(snapshot) {
       <label>Mode<select name="mode">${options(snapshot.modes, original.mode)}</select></label>
       <label id="flightTime">Estimated flight · HH:MM<input name="duration" required pattern="[0-9]{2,6}:[0-5][0-9]" placeholder="02:30" value="${esc(original.duration)}"></label>
       <div class="row masterActions"><button type="button" id="cancelLeg">Cancel</button>
-      <button class="primary">Apply</button>${add ? '<button value="next">Apply &amp; Add Next</button>' : ""}</div></form>`;
+      <button class="primary">Apply</button>${add && !inserting ? '<button value="next">Apply &amp; Add Next</button>' : ""}</div></form>`;
     const form = $("#legForm"),
       f = form.elements;
     for (const side of ["start", "end"]) {
@@ -454,7 +458,12 @@ function createPlanner(snapshot) {
         mode: f.mode.value,
         duration: f.duration.value,
       });
-      if (!apply(i, input)) return;
+      if (inserting) {
+        const proposed = rows.slice();
+        proposed.splice(i, 0, revise(null, input));
+        const events = [input.startEvent, input.endEvent].map(eventLabel).join(" → ");
+        if (!reconnect(proposed, `Insert leg ${i + 1}? Events: ${events}`, true)) return;
+      } else if (!apply(i, input)) return;
       index = i;
       if (!matches(rows[i], i)) search.value = "";
       view();
@@ -482,7 +491,7 @@ function createPlanner(snapshot) {
   // Build a separate proposal. A cancelled confirmation must leave both
   // the original ordering and the calculated routes untouched.
   function reconnect(proposed, reason, always = false) {
-    const affected = [];
+    const affected = [], changes = [];
     proposed.forEach((row, i) => {
       if (!i || same(row.input.start, proposed[i - 1].input.end)) return;
       const input = {
@@ -492,6 +501,8 @@ function createPlanner(snapshot) {
       };
       proposed[i] = revise(row, input);
       affected.push(i + 1);
+      const removed = row.input.startEvent ? "; remove " + eventLabel(row.input.startEvent) : "";
+      changes.push(`Leg ${i + 1} source: ${label(row.input.start)} → ${label(input.start)}${removed}`);
     });
     if (always || affected.length) {
       const route = proposed
@@ -514,7 +525,7 @@ function createPlanner(snapshot) {
       if (
         !confirm(
           reason +
-            impact +
+            impact + "\n" + changes.join("\n") +
             "\n\n" +
             (route ||
               "Saving the empty draft will clear this itinerary. Trip assignments and bookings will remain."),

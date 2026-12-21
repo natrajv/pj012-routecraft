@@ -1,5 +1,9 @@
 [project]
 name = "routecraft"
-version = "1.0.0"
+version = "1.2.0"
 requires-python = ">=3.11"
-dependencies = ["flask>=3.1,<4", "pillow>=11,<14"]
+dependencies = [
+    "flask>=3.1,<4",
+    "pillow>=11,<14",
+    "xlsxwriter>=3.2,<4",
+]

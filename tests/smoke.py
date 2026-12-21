@@ -19,6 +19,8 @@ def main():
             "src.routes.road",
             side_effect=lambda spec: {"km": 10, "seconds": 120, "path": spec["points"]},
         ):
+            case.legs[1]["endEvent"] = "SE005"
+            case.legs[2]["startEvent"] = "SE001"
             case.call("save", trip=case.a, legs=case.legs)
             subprocess.run(["node", "tests/browser.cjs"], check=True, timeout=60)
     finally:

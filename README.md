@@ -15,8 +15,16 @@ RouteCraft opens on **Dashboard**. Use **Menu** to collapse or restore navigatio
 1. In **Catalogue → Places**, create Places using decimal degrees with at most four decimal places. Choose **View Sights** to filter Sights by Place and add optional Sights.
 2. In **Catalogue → Trips**, create a trip. Assign each Sight individually and include its parent Place. Remove assignments before deleting a destination. A Place with Sights or a Trip with a saved itinerary cannot be deleted.
 3. Choose **Plan** on the trip card and add connected legs. Flight uses great-circle distance, an illustrative arc and a manual HH:MM duration. **Calculate and save** replaces the trip’s single itinerary. Cancel the discard prompt to keep editing when switching pages or trips.
-4. In **Viewer**, click a row to focus it. Use checkboxes for a subset. Search and mode filters keep hidden selections. Preview produces a schematic PNG of the selected routes in itinerary order.
-5. In **Caches**, expand **Inspect** for entry details. Refresh or remove individual entries, or confirm **Clear all** to empty both shared caches.
+4. In **Viewer**, click a row to focus it. Use checkboxes for a subset. Search, mode and Sight Event filters work together and keep hidden selections. The event filter matches either endpoint. **No event** requires both endpoints to be blank. **Fit Routes** restores the selected extent. Use **Full Screen** and Escape to enlarge and restore the map. Preview produces a schematic PNG of the selected routes in itinerary order.
+5. In **Caches**, look for endpoint names and mode, or coordinates for unreferenced routes. Expand **Inspect** for the full cache ID. Refresh or remove individual entries, or confirm **Clear all** to empty both shared caches.
+
+### Insert a stop
+
+In **Planner**, open a leg and choose **Insert before** or **Insert after**. The previous destination fills the source when available. Review the proposed connections and any source event removals before confirming. **Discard changes** restores the saved plan. **Calculate and save** keeps the new order.
+
+### Export a saved itinerary
+
+In **Viewer**, choose **All legs**, **Selected** (including hidden selections) or **Filtered** (all matching rows). **Export Excel** downloads a dated workbook. **Legs** retains itinerary numbers and accumulates only the exported rows. **Summary** reports distances, durations, modes and event occurrences across both endpoints. Durations can exceed 24 hours. The workbook is a snapshot and may contain private trip details.
 
 ## Sight Events
 
